@@ -1,0 +1,9 @@
+target/
+.env
+*.class
+*.jar
+*.log
+.idea/
+.vscode/
+*.iml
+pgdata/
