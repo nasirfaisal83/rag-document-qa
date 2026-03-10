@@ -63,4 +63,13 @@ public class DocumentController {
         documentRepository.deleteById(id); // CASCADE deletes chunks
         return ResponseEntity.noContent().build();
     }
+
+    /** DELETE /api/documents — Delete all documents and their chunks */
+    @DeleteMapping
+    @Operation(summary = "Delete all documents and their chunks")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public ResponseEntity<Void> deleteAll() {
+        documentRepository.deleteAll(); // CASCADE deletes all chunks
+        return ResponseEntity.noContent().build();
+    }
 }

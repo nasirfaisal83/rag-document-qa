@@ -95,7 +95,7 @@
     .btn:disabled { opacity: 0.4; cursor: not-allowed; }
     .btn:not(:disabled):active { transform: scale(0.97); }
     .btn-primary { background: #4a6cf7; color: #fff; width: 100%; margin-top: 14px; }
-    .btn-ask { background: #4a6cf7; color: #fff; flex-shrink: 0; }
+  
 
     /* ── Status ── */
     #status-box {
@@ -244,8 +244,8 @@
       <svg width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
         <path d="M12 16V4m0 0L8 8m4-4 4 4M4 20h16" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
-      Click or drag a PDF / DOCX here
-      <input type="file" id="file-input" accept=".pdf,.docx" />
+      Click or drag a document or image here
+      <input type="file" id="file-input" accept=".pdf,.docx,.pptx,.xlsx,.txt,.md,.csv,.jpg,.jpeg,.png,.gif,.bmp,.tiff,.tif,.webp" />
     </div>
     <div id="file-name"></div>
 
@@ -463,10 +463,6 @@
     bubble.textContent = data.answer;
     wrapper.appendChild(bubble);
 
-    const conf = document.createElement('div');
-    conf.className = 'confidence';
-    conf.textContent = `Confidence: ${Math.round(data.confidence * 100)}%`;
-    wrapper.appendChild(conf);
 
     if (data.sources && data.sources.length > 0) {
       const toggle = document.createElement('span');

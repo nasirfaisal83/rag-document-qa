@@ -29,7 +29,7 @@ public class RAGService {
     private final PromptBuilder      promptBuilder;
 
     @Value("${rag.retrieval.top-k:5}")            private int    topK;
-    @Value("${rag.retrieval.min-similarity:0.70}") private double minSimilarity;
+    @Value("${rag.retrieval.min-similarity:0.0}") private double minSimilarity;
 
     /**
      * Full RAG pipeline:

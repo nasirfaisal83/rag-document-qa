@@ -127,8 +127,21 @@ public class IngestionService {
         throw new IllegalArgumentException("File must not be empty");
     String name = file.getOriginalFilename();
     if (name == null || (!name.toLowerCase().endsWith(".pdf")
-                      && !name.toLowerCase().endsWith(".docx")))
-        throw new IllegalArgumentException("Only PDF and Word (.docx) files are supported");
+                      && !name.toLowerCase().endsWith(".docx")
+                      && !name.toLowerCase().endsWith(".pptx")
+                      && !name.toLowerCase().endsWith(".xlsx")
+                      && !name.toLowerCase().endsWith(".txt")
+                      && !name.toLowerCase().endsWith(".md")
+                      && !name.toLowerCase().endsWith(".csv")
+                      && !name.toLowerCase().endsWith(".jpg")
+                      && !name.toLowerCase().endsWith(".jpeg")
+                      && !name.toLowerCase().endsWith(".png")
+                      && !name.toLowerCase().endsWith(".gif")
+                      && !name.toLowerCase().endsWith(".bmp")
+                      && !name.toLowerCase().endsWith(".tiff")
+                      && !name.toLowerCase().endsWith(".tif")
+                      && !name.toLowerCase().endsWith(".webp")))
+        throw new IllegalArgumentException("Supported formats: PDF, DOCX, PPTX, XLSX, TXT, MD, CSV, JPG, PNG, GIF, BMP, TIFF, WEBP");
     if (file.getSize() > 50L * 1024 * 1024)
         throw new IllegalArgumentException("File exceeds maximum size of 50MB");
     }

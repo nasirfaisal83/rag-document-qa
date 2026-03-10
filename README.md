@@ -1,76 +1,120 @@
-# RAG-Powered Document Q&A API
+# RAG Document Q&A
 
-A production-patterned REST API that lets you upload PDF documents and ask natural language questions about them. Built with Spring Boot 3.3, Spring AI, PostgreSQL + PgVector, and OpenAI GPT-4o. Documents are parsed, chunked, and embedded into a vector store; queries are answered by retrieving the most relevant chunks and grounding GPT-4o on that context only.
+A full-stack application that lets you upload documents, ask natural language questions about them, and get grounded answers powered by OpenAI GPT-4o. Built with Spring Boot 3.3, Spring AI, PostgreSQL + PgVector, and a vanilla JS frontend.
+
+---
+
+## Project Structure
+
+```
+rag-document-qa/
+├── backend/          Spring Boot REST API
+│   ├── src/
+│   └── pom.xml
+├── frontend/
+│   └── index.html    Standalone web UI (no build step)
+└── docker-compose.yml
+```
+
+---
+
+## Supported File Types
+
+| Format | Extraction Strategy |
+|--------|-------------------|
+| PDF | PDFBox → Tesseract OCR → GPT-4o-mini Vision (waterfall per page) |
+| DOCX | Apache POI (paragraphs + tables) |
+| PPTX | Apache POI (per-slide text + tables) |
+| XLSX | Apache POI (per-sheet, pipe-separated rows) |
+| TXT / MD / CSV | Raw UTF-8 read |
+| JPG, PNG, GIF, BMP, TIFF, WEBP | GPT-4o-mini Vision (full image description) |
+
+---
 
 ## Architecture
 
 ```
-PDF Upload
+File Upload
     │
     ▼
-IngestionService ──► PDFBox (text extraction per page)
+DocumentRouter → picks the right DocumentHandler by extension / MIME type
     │
     ▼
-TextChunker (token-aware sliding window, 500 tokens, 50 overlap)
+Text Extraction  (PDFBox / POI / Vision — depending on file type)
     │
     ▼
-OpenAI text-embedding-3-small (1536-dim vectors)
+TextChunker  (token-aware sliding window, 500 tokens, 50 overlap)
     │
     ▼
-PostgreSQL + PgVector (document_chunks table, HNSW index)
+OpenAI text-embedding-3-small  (1536-dim vectors)
+    │
+    ▼
+PostgreSQL + PgVector  (HNSW index, cosine similarity)
 
 Query
     │
     ▼
-RAGService ──► Embed question ──► Cosine similarity search (top-5 chunks)
+Embed question → cosine similarity search → top-K chunks
     │
     ▼
-PromptBuilder (system prompt + context chunks + question)
-    │
-    ▼
-OpenAI GPT-4o ──► Answer with [Chunk N] citations
+PromptBuilder → GPT-4o → grounded answer
 ```
+
+---
 
 ## Prerequisites
 
 - Java 21+
 - Docker Desktop
 - OpenAI API key
+- Tesseract OCR (optional — used as fallback for scanned PDFs)
+  - macOS: `brew install tesseract`
+  - Linux: `apt install tesseract-ocr`
+
+---
 
 ## Quick Start
 
 ```bash
-# 1. Set your API key
-echo "OPENAI_API_KEY=sk-your-key-here" > .env
-
-# 2. Start PostgreSQL with PgVector
+# 1. Start PostgreSQL with PgVector
 docker compose up -d
 
-# 3. Build and run
-./mvnw spring-boot:run
+# 2. Set environment variables
+export OPENAI_API_KEY=sk-your-key-here
+
+# 3. Run the backend
+cd backend
+mvn spring-boot:run
+
+# 4. Open the frontend
+open frontend/index.html
 ```
 
-Swagger UI: http://localhost:8080/swagger-ui.html
+The web UI will be available at `frontend/index.html`.
+Swagger UI: `http://localhost:8080/swagger-ui.html`
+
+---
 
 ## API Reference
 
-**Upload a PDF**
+**Upload a document**
 ```bash
 curl -X POST http://localhost:8080/api/documents/upload \
   -F "file=@/path/to/document.pdf"
+# Returns: { "documentId": "...", "status": "PROCESSING" }
 ```
 
-**Check ingestion status**
+**Poll ingestion status**
 ```bash
 curl http://localhost:8080/api/documents/{documentId}
 # Poll until "status": "READY"
 ```
 
-**Query the document**
+**Ask a question**
 ```bash
 curl -X POST http://localhost:8080/api/documents/{documentId}/query \
   -H "Content-Type: application/json" \
-  -d '{"question": "What are the payment terms?"}'
+  -d '{"question": "What are the key points?"}'
 ```
 
 **List all documents**
@@ -83,25 +127,37 @@ curl http://localhost:8080/api/documents
 curl -X DELETE http://localhost:8080/api/documents/{documentId}
 ```
 
+**Delete all documents**
+```bash
+curl -X DELETE http://localhost:8080/api/documents
+```
+
+---
+
 ## Configuration
 
+All tuning parameters are in `backend/src/main/resources/application.properties`:
+
 | Property | Default | Description |
-|---|---|---|
+|----------|---------|-------------|
 | `rag.chunking.chunk-size` | 500 | Max tokens per chunk |
 | `rag.chunking.chunk-overlap` | 50 | Overlap tokens between chunks |
-| `rag.retrieval.top-k` | 5 | Chunks retrieved per query |
-| `rag.retrieval.min-similarity` | 0.70 | Minimum cosine similarity threshold |
+| `rag.retrieval.top-k` | 15 | Chunks retrieved per query |
+| `rag.retrieval.min-similarity` | 0.0 | Minimum cosine similarity threshold |
 | `rag.retrieval.max-context-tokens` | 3000 | Max tokens sent to LLM as context |
+| `rag.extraction.min-text-length` | 50 | Min chars to accept a page extraction |
+| `rag.extraction.pdf.render-dpi` | 150 | DPI for PDF page rendering (OCR/Vision) |
+| `rag.extraction.tesseract.datapath` | system default | Path to Tesseract tessdata directory |
+| `spring.ai.openai.chat.options.model` | gpt-4o | LLM model for Q&A |
+| `spring.ai.openai.embedding.options.model` | text-embedding-3-small | Embedding model |
+
+---
 
 ## How It Works
 
-When a PDF is uploaded, the API extracts text page-by-page using Apache PDFBox, then splits it into overlapping token-aware chunks using JTokkit (the same tokenizer OpenAI uses). Each chunk is embedded via OpenAI's `text-embedding-3-small` model and stored as a 1536-dimensional vector in PostgreSQL using the PgVector extension. When a question is asked, the question is embedded the same way, and a cosine similarity search retrieves the top-K most relevant chunks. Those chunks are injected into a grounding prompt that strictly instructs GPT-4o to answer only from the provided context, preventing hallucination. The answer is returned with source citations and a confidence score.
+1. **Upload** — The file is saved as a `PROCESSING` record and ingestion runs asynchronously.
+2. **Extraction** — `DocumentRouter` picks the right handler. PDFs run a per-page waterfall: PDFBox first (instant for digital PDFs), then Tesseract OCR (for scanned pages), then GPT-4o-mini Vision (last resort for complex diagrams). Other formats use their dedicated handlers.
+3. **Chunking** — Text is split into overlapping token-aware chunks using JTokkit (OpenAI's tokenizer).
+4. **Embedding** — Each chunk is embedded via `text-embedding-3-small` and stored as a 1536-dim vector.
+5. **Query** — The question is embedded the same way, then a cosine similarity search retrieves the top-K most relevant chunks. Those chunks are injected into a grounding prompt that instructs GPT-4o to answer only from the provided context.
 
-## Known Limitations & Future Improvements
-
-- **PDF only**: DOCX, TXT, and HTML are not yet supported
-- **No streaming**: Responses are returned in full; SSE streaming not implemented
-- **Single-document queries**: Cross-document search is not supported
-- **No auth**: No API key or JWT authentication — add Spring Security before deploying publicly
-- **Sync embedding**: Chunks are embedded one-by-one; batching would improve ingestion speed
-- **No re-indexing**: Updating a document requires delete + re-upload
