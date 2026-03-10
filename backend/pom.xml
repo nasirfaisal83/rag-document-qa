@@ -39,6 +39,12 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
+            <!-- Force commons-io version for poi-ooxml compatibility -->
+            <dependency>
+                <groupId>commons-io</groupId>
+                <artifactId>commons-io</artifactId>
+                <version>2.16.1</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
 
@@ -98,6 +104,20 @@
             <groupId>net.sourceforge.tess4j</groupId>
             <artifactId>tess4j</artifactId>
             <version>5.8.0</version>
+        </dependency>
+
+        <!-- Word document (.docx) support -->
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>5.3.0</version>
+        </dependency>
+
+        <!-- Force commons-io 2.15+ required by poi-ooxml (tess4j pulls in an older version) -->
+        <dependency>
+            <groupId>commons-io</groupId>
+            <artifactId>commons-io</artifactId>
+            <version>2.16.1</version>
         </dependency>
 
         <!-- Token counting (for chunking) -->

@@ -123,13 +123,14 @@ public class IngestionService {
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private void validateFile(MultipartFile file) {
-        if (file == null || file.isEmpty())
-            throw new IllegalArgumentException("File must not be empty");
-        String name = file.getOriginalFilename();
-        if (name == null || !name.toLowerCase().endsWith(".pdf"))
-            throw new IllegalArgumentException("Only PDF files are currently supported");
-        if (file.getSize() > 50L * 1024 * 1024)
-            throw new IllegalArgumentException("File exceeds maximum size of 50MB");
+    if (file == null || file.isEmpty())
+        throw new IllegalArgumentException("File must not be empty");
+    String name = file.getOriginalFilename();
+    if (name == null || (!name.toLowerCase().endsWith(".pdf")
+                      && !name.toLowerCase().endsWith(".docx")))
+        throw new IllegalArgumentException("Only PDF and Word (.docx) files are supported");
+    if (file.getSize() > 50L * 1024 * 1024)
+        throw new IllegalArgumentException("File exceeds maximum size of 50MB");
     }
 
     private record ChunkData(int index, int pageNum, String text) {}

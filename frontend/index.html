@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RAG Document Q&A</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f0f2f5;
+      color: #1a1a2e;
+      min-height: 100vh;
+    }
+
+    header {
+      background: #1a1a2e;
+      color: #fff;
+      padding: 16px 32px;
+      font-size: 1.2rem;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 24px;
+      padding: 24px 32px;
+      max-width: 1400px;
+      margin: 0 auto;
+      height: calc(100vh - 57px);
+    }
+
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      color: #444;
+      margin-bottom: 16px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+    }
+
+    /* ── Upload zone ── */
+    #drop-zone {
+      border: 2px dashed #c8d0e0;
+      border-radius: 10px;
+      padding: 32px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+      color: #888;
+      font-size: 0.9rem;
+    }
+    #drop-zone:hover, #drop-zone.dragover {
+      border-color: #4a6cf7;
+      background: #f3f5ff;
+      color: #4a6cf7;
+    }
+    #drop-zone svg { display: block; margin: 0 auto 10px; opacity: 0.5; }
+    #file-input { display: none; }
+
+    #file-name {
+      margin-top: 10px;
+      font-size: 0.85rem;
+      color: #555;
+      word-break: break-all;
+      min-height: 20px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 20px;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.1s;
+    }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn:not(:disabled):active { transform: scale(0.97); }
+    .btn-primary { background: #4a6cf7; color: #fff; width: 100%; margin-top: 14px; }
+    .btn-ask { background: #4a6cf7; color: #fff; flex-shrink: 0; }
+
+    /* ── Status ── */
+    #status-box {
+      margin-top: 20px;
+      border-radius: 8px;
+      padding: 14px;
+      font-size: 0.88rem;
+      display: none;
+    }
+    .status-processing { background: #fff8e1; border: 1px solid #ffe082; color: #7a5c00; }
+    .status-ready      { background: #e8f5e9; border: 1px solid #a5d6a7; color: #1b5e20; }
+    .status-failed     { background: #fce4ec; border: 1px solid #f48fb1; color: #880e4f; }
+
+    .status-label { font-weight: 700; margin-bottom: 4px; }
+    .status-detail { line-height: 1.5; }
+
+    .dot {
+      display: inline-block;
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+    .dot-processing { background: #ffc107; animation: pulse 1s infinite; }
+    .dot-ready      { background: #4caf50; }
+    .dot-failed     { background: #e91e63; }
+
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+    /* ── Q&A Panel ── */
+    #chat { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; margin-bottom: 16px; }
+
+    .msg-q {
+      align-self: flex-end;
+      background: #4a6cf7;
+      color: #fff;
+      padding: 10px 14px;
+      border-radius: 12px 12px 2px 12px;
+      max-width: 75%;
+      font-size: 0.92rem;
+      line-height: 1.5;
+    }
+
+    .msg-a {
+      align-self: flex-start;
+      max-width: 90%;
+    }
+
+    .msg-a-bubble {
+      background: #f5f7ff;
+      border: 1px solid #e0e4ff;
+      padding: 12px 16px;
+      border-radius: 12px 12px 12px 2px;
+      font-size: 0.92rem;
+      line-height: 1.6;
+    }
+
+    .confidence {
+      font-size: 0.78rem;
+      color: #888;
+      margin-top: 6px;
+      margin-left: 2px;
+    }
+
+    .sources-toggle {
+      font-size: 0.8rem;
+      color: #4a6cf7;
+      cursor: pointer;
+      margin-top: 6px;
+      display: inline-block;
+      user-select: none;
+    }
+    .sources-toggle:hover { text-decoration: underline; }
+
+    .sources-list {
+      display: none;
+      margin-top: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .sources-list.hidden { display: none; }
+
+    .source-chip {
+      background: #fff;
+      border: 1px solid #dde3ff;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 0.8rem;
+      color: #555;
+      line-height: 1.5;
+    }
+    .source-chip .meta { font-weight: 600; color: #4a6cf7; margin-bottom: 2px; }
+
+    .spinner {
+      width: 16px; height: 16px;
+      border: 2px solid rgba(255,255,255,0.4);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      display: none;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Input row ── */
+    .input-row {
+      display: flex;
+      gap: 10px;
+    }
+    #question {
+      flex: 1;
+      padding: 10px 14px;
+      border: 1px solid #dde3ff;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    #question:focus { border-color: #4a6cf7; }
+    #question:disabled { background: #f5f5f5; }
+
+    .empty-state {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: #bbb;
+      gap: 10px;
+      font-size: 0.9rem;
+    }
+    .empty-state svg { opacity: 0.3; }
+  </style>
+</head>
+<body>
+
+<header>RAG Document Q&amp;A</header>
+
+<div class="layout">
+
+  <!-- ── Left: Upload ── -->
+  <div class="card">
+    <h2>Document</h2>
+
+    <div id="drop-zone">
+      <svg width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+        <path d="M12 16V4m0 0L8 8m4-4 4 4M4 20h16" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      Click or drag a PDF / DOCX here
+      <input type="file" id="file-input" accept=".pdf,.docx" />
+    </div>
+    <div id="file-name"></div>
+
+    <button class="btn btn-primary" id="upload-btn" disabled>Upload</button>
+
+    <div id="status-box">
+      <div class="status-label" id="status-label"></div>
+      <div class="status-detail" id="status-detail"></div>
+    </div>
+  </div>
+
+  <!-- ── Right: Q&A ── -->
+  <div class="card">
+    <h2>Ask a Question</h2>
+
+    <div id="chat">
+      <div class="empty-state" id="empty-state">
+        <svg width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.2" viewBox="0 0 24 24">
+          <path d="M8 10h8M8 14h5M5 5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H7l-4 3V7a2 2 0 0 1 2-2z" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        Upload a document to start asking questions
+      </div>
+    </div>
+
+    <div class="input-row">
+      <input type="text" id="question" placeholder="Ask something about your document…" disabled />
+      <button class="btn btn-ask" id="ask-btn" disabled>
+        <span id="ask-label">Ask</span>
+        <div class="spinner" id="spinner"></div>
+      </button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  const API = 'http://localhost:8080';
+
+  let selectedFile = null;
+  let documentId   = null;
+  let pollTimer    = null;
+
+  // ── File selection ──────────────────────────────────────────────
+  const dropZone   = document.getElementById('drop-zone');
+  const fileInput  = document.getElementById('file-input');
+  const fileNameEl = document.getElementById('file-name');
+  const uploadBtn  = document.getElementById('upload-btn');
+
+  dropZone.addEventListener('click', () => fileInput.click());
+
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    const f = e.dataTransfer.files[0];
+    if (f) setFile(f);
+  });
+
+  fileInput.addEventListener('change', () => {
+    if (fileInput.files[0]) setFile(fileInput.files[0]);
+  });
+
+  function setFile(f) {
+    selectedFile = f;
+    fileNameEl.textContent = f.name + '  (' + formatSize(f.size) + ')';
+    uploadBtn.disabled = false;
+    hideStatus();
+  }
+
+  // ── Upload ──────────────────────────────────────────────────────
+  uploadBtn.addEventListener('click', async () => {
+    if (!selectedFile) return;
+
+    uploadBtn.disabled = true;
+    disableQA();
+    showStatus('processing', 'Uploading…');
+
+    const fd = new FormData();
+    fd.append('file', selectedFile);
+
+    try {
+      const res = await fetch(`${API}/api/documents/upload`, { method: 'POST', body: fd });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showStatus('failed', err.detail || err.message || 'Upload failed');
+        uploadBtn.disabled = false;
+        return;
+      }
+      const doc = await res.json();
+      documentId = doc.documentId;
+      showStatus('processing', 'Processing document…');
+      startPolling();
+    } catch (e) {
+      showStatus('failed', 'Cannot reach backend at ' + API);
+      uploadBtn.disabled = false;
+    }
+  });
+
+  // ── Polling ─────────────────────────────────────────────────────
+  function startPolling() {
+    stopPolling();
+    pollTimer = setInterval(async () => {
+      try {
+        const res = await fetch(`${API}/api/documents/${documentId}`);
+        if (!res.ok) return;
+        const doc = await res.json();
+
+        if (doc.status === 'READY') {
+          stopPolling();
+          showStatus('ready',
+            `Ready — ${doc.totalChunks} chunks extracted`
+          );
+          enableQA();
+          uploadBtn.disabled = false;
+        } else if (doc.status === 'FAILED') {
+          stopPolling();
+          showStatus('failed', doc.errorMessage || 'Processing failed');
+          uploadBtn.disabled = false;
+        }
+        // else still PROCESSING — keep polling
+      } catch { /* network hiccup, keep polling */ }
+    }, 2000);
+  }
+
+  function stopPolling() {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  }
+
+  // ── Status box ──────────────────────────────────────────────────
+  const statusBox    = document.getElementById('status-box');
+  const statusLabel  = document.getElementById('status-label');
+  const statusDetail = document.getElementById('status-detail');
+
+  function showStatus(type, detail) {
+    statusBox.className = `status-${type}`;
+    statusBox.style.display = 'block';
+    const labels = { processing: 'Processing', ready: 'Ready', failed: 'Failed' };
+    statusLabel.innerHTML = `<span class="dot dot-${type}"></span>${labels[type]}`;
+    statusDetail.textContent = detail;
+  }
+  function hideStatus() { statusBox.style.display = 'none'; }
+
+  // ── Q&A ─────────────────────────────────────────────────────────
+  const questionInput = document.getElementById('question');
+  const askBtn        = document.getElementById('ask-btn');
+  const askLabel      = document.getElementById('ask-label');
+  const spinnerEl     = document.getElementById('spinner');
+  const chat          = document.getElementById('chat');
+  const emptyState    = document.getElementById('empty-state');
+
+  function enableQA() {
+    questionInput.disabled = false;
+    askBtn.disabled = false;
+    questionInput.focus();
+  }
+  function disableQA() {
+    questionInput.disabled = true;
+    askBtn.disabled = true;
+  }
+
+  askBtn.addEventListener('click', askQuestion);
+  questionInput.addEventListener('keydown', e => { if (e.key === 'Enter' && !askBtn.disabled) askQuestion(); });
+
+  async function askQuestion() {
+    const q = questionInput.value.trim();
+    if (!q || !documentId) return;
+
+    questionInput.value = '';
+    askBtn.disabled = true;
+    askLabel.style.display = 'none';
+    spinnerEl.style.display = 'block';
+
+    if (emptyState) emptyState.remove();
+
+    appendMessage('q', q);
+
+    try {
+      const res = await fetch(`${API}/api/documents/${documentId}/query`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: q })
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        appendError(err.detail || 'Error getting answer');
+      } else {
+        const data = await res.json();
+        appendAnswer(data);
+      }
+    } catch (e) {
+      appendError('Cannot reach backend at ' + API);
+    }
+
+    askBtn.disabled = false;
+    askLabel.style.display = 'inline';
+    spinnerEl.style.display = 'none';
+  }
+
+  function appendMessage(type, text) {
+    const div = document.createElement('div');
+    div.className = `msg-${type}`;
+    div.textContent = text;
+    chat.appendChild(div);
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  function appendAnswer(data) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'msg-a';
+
+    const bubble = document.createElement('div');
+    bubble.className = 'msg-a-bubble';
+    bubble.textContent = data.answer;
+    wrapper.appendChild(bubble);
+
+    const conf = document.createElement('div');
+    conf.className = 'confidence';
+    conf.textContent = `Confidence: ${Math.round(data.confidence * 100)}%`;
+    wrapper.appendChild(conf);
+
+    if (data.sources && data.sources.length > 0) {
+      const toggle = document.createElement('span');
+      toggle.className = 'sources-toggle';
+      toggle.textContent = `▶ ${data.sources.length} source${data.sources.length > 1 ? 's' : ''}`;
+      wrapper.appendChild(toggle);
+
+      const list = document.createElement('div');
+      list.className = 'sources-list hidden';
+
+      data.sources.forEach(s => {
+        const chip = document.createElement('div');
+        chip.className = 'source-chip';
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.textContent = `Page ${s.pageNumber}  ·  similarity ${(s.similarity * 100).toFixed(1)}%`;
+        chip.appendChild(meta);
+        const txt = document.createElement('div');
+        txt.textContent = s.text.length > 200 ? s.text.slice(0, 200) + '…' : s.text;
+        chip.appendChild(txt);
+        list.appendChild(chip);
+      });
+
+      toggle.addEventListener('click', () => {
+        const hidden = list.classList.toggle('hidden');
+        toggle.textContent = `${hidden ? '▶' : '▼'} ${data.sources.length} source${data.sources.length > 1 ? 's' : ''}`;
+      });
+
+      wrapper.appendChild(list);
+    }
+
+    chat.appendChild(wrapper);
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  function appendError(msg) {
+    const div = document.createElement('div');
+    div.className = 'msg-a';
+    div.innerHTML = `<div class="msg-a-bubble" style="border-color:#fcc;color:#c00">${msg}</div>`;
+    chat.appendChild(div);
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  // ── Helpers ─────────────────────────────────────────────────────
+  function formatSize(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+</script>
+</body>
+</html>
