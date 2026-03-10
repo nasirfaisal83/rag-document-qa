@@ -93,6 +93,13 @@
             <version>3.0.2</version>
         </dependency>
 
+        <!-- OCR fallback for scanned PDFs -->
+        <dependency>
+            <groupId>net.sourceforge.tess4j</groupId>
+            <artifactId>tess4j</artifactId>
+            <version>5.8.0</version>
+        </dependency>
+
         <!-- Token counting (for chunking) -->
         <dependency>
             <groupId>com.knuddels</groupId>

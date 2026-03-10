@@ -5,11 +5,10 @@ import com.faisal.ragapi.model.Document;
 import com.faisal.ragapi.model.DocumentStatus;
 import com.faisal.ragapi.repository.ChunkRepository;
 import com.faisal.ragapi.repository.DocumentRepository;
+import com.faisal.ragapi.service.extraction.DocumentRouter;
+import com.faisal.ragapi.service.extraction.PageExtractionResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.pdfbox.Loader;
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.text.PDFTextStripper;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
@@ -30,7 +29,8 @@ public class IngestionService {
     private final DocumentRepository documentRepository;
     private final ChunkRepository    chunkRepository;
     private final TextChunker        textChunker;
-    private final EmbeddingModel     embeddingModel; // Spring AI
+    private final EmbeddingModel     embeddingModel;
+    private final DocumentRouter     documentRouter;
 
     /**
      * Entry point: save document record, then process async.
@@ -50,15 +50,17 @@ public class IngestionService {
         doc = documentRepository.save(doc);
         log.info("Saved document record {}, starting async ingestion", doc.getId());
 
-        // Hold bytes before async (stream may close)
-        byte[] bytes = file.getBytes();
-        ingestAsync(doc.getId(), bytes);
+        // Hold bytes before async — the multipart stream closes when this method returns
+        byte[] bytes    = file.getBytes();
+        String filename = file.getOriginalFilename();
+        String mimeType = file.getContentType();
+        ingestAsync(doc.getId(), bytes, filename, mimeType);
         return doc;
     }
 
     /**
      * Async pipeline:
-     * 1. Parse PDF → raw text per page
+     * 1. Route file to appropriate handler → per-page waterfall (PDFBox → Tesseract → Vision)
      * 2. Chunk text
      * 3. Embed each chunk (calls OpenAI Embeddings API)
      * 4. Persist chunks with vectors
@@ -66,16 +68,16 @@ public class IngestionService {
      */
     @Async
     @Transactional
-    public void ingestAsync(UUID documentId, byte[] pdfBytes) {
+    public void ingestAsync(UUID documentId, byte[] fileBytes, String filename, String mimeType) {
         try {
-            // ── Step 1: Parse PDF ──────────────────────────────────────────
-            List<PageText> pages = extractPages(pdfBytes);
+            // ── Step 1: Extract pages via strategy waterfall ──────────────────
+            List<PageExtractionResult> pages = documentRouter.route(fileBytes, filename, mimeType);
             log.debug("Extracted {} pages from document {}", pages.size(), documentId);
 
-            // ── Step 2: Chunk ──────────────────────────────────────────────
+            // ── Step 2: Chunk ─────────────────────────────────────────────────
             List<ChunkData> chunkData = new ArrayList<>();
             int globalIndex = 0;
-            for (PageText page : pages) {
+            for (PageExtractionResult page : pages) {
                 List<String> pageChunks = textChunker.chunk(page.text());
                 for (String chunkText : pageChunks) {
                     chunkData.add(new ChunkData(globalIndex++, page.pageNum(), chunkText));
@@ -83,10 +85,10 @@ public class IngestionService {
             }
             log.debug("Created {} chunks for document {}", chunkData.size(), documentId);
 
-            // ── Step 3+4: Embed and persist ───────────────────────────────
+            // ── Step 3+4: Embed and persist ───────────────────────────────────
             List<Chunk> chunks = new ArrayList<>();
             for (ChunkData cd : chunkData) {
-                float[] vector = embedText(cd.text());
+                float[] vector = embeddingModel.embed(cd.text());
                 chunks.add(Chunk.builder()
                         .documentId(documentId)
                         .chunkIndex(cd.index())
@@ -99,7 +101,7 @@ public class IngestionService {
 
             chunkRepository.saveAll(chunks);
 
-            // ── Step 5: Mark READY ────────────────────────────────────────
+            // ── Step 5: Mark READY ────────────────────────────────────────────
             documentRepository.findById(documentId).ifPresent(doc -> {
                 doc.setTotalChunks(chunks.size());
                 doc.setStatus(DocumentStatus.READY);
@@ -120,38 +122,15 @@ public class IngestionService {
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private List<PageText> extractPages(byte[] pdfBytes) throws IOException {
-        List<PageText> pages = new ArrayList<>();
-        try (PDDocument pdf = Loader.loadPDF(pdfBytes)) {
-            PDFTextStripper stripper = new PDFTextStripper();
-            int total = pdf.getNumberOfPages();
-            for (int p = 1; p <= total; p++) {
-                stripper.setStartPage(p);
-                stripper.setEndPage(p);
-                String text = stripper.getText(pdf).strip();
-                if (!text.isEmpty()) pages.add(new PageText(p, text));
-            }
-        }
-        return pages;
-    }
-
-    private float[] embedText(String text) {
-        // Spring AI 1.0.0-M6 embed() returns float[] directly
-        return embeddingModel.embed(text);
-    }
-
     private void validateFile(MultipartFile file) {
         if (file == null || file.isEmpty())
             throw new IllegalArgumentException("File must not be empty");
         String name = file.getOriginalFilename();
         if (name == null || !name.toLowerCase().endsWith(".pdf"))
-            throw new IllegalArgumentException("Only PDF files are supported");
+            throw new IllegalArgumentException("Only PDF files are currently supported");
         if (file.getSize() > 50L * 1024 * 1024)
             throw new IllegalArgumentException("File exceeds maximum size of 50MB");
     }
 
-    // ── Inner records ─────────────────────────────────────────────────────────
-
-    private record PageText(int pageNum, String text) {}
     private record ChunkData(int index, int pageNum, String text) {}
 }
