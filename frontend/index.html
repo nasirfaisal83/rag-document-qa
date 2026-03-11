@@ -423,8 +423,17 @@
 
     appendMessage('q', q);
 
+    // Create the answer bubble upfront so tokens stream into it
+    const wrapper = document.createElement('div');
+    wrapper.className = 'msg-a';
+    const bubble = document.createElement('div');
+    bubble.className = 'msg-a-bubble';
+    wrapper.appendChild(bubble);
+    chat.appendChild(wrapper);
+    chat.scrollTop = chat.scrollHeight;
+
     try {
-      const res = await fetch(`${API}/api/documents/${documentId}/query`, {
+      const res = await fetch(`${API}/api/documents/${documentId}/query/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question: q })
@@ -432,18 +441,79 @@
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        appendError(err.detail || 'Error getting answer');
+        bubble.textContent = err.detail || err.message || 'Error getting answer';
+        bubble.style.cssText += 'border-color:#fcc;color:#c00';
       } else {
-        const data = await res.json();
-        appendAnswer(data);
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          // SSE events are separated by \n\n
+          const parts = buffer.split('\n\n');
+          buffer = parts.pop(); // keep incomplete trailing chunk
+
+          for (const part of parts) {
+            const lines = part.split('\n');
+            const eventType = (lines.find(l => l.startsWith('event:')) || '').slice(6).trim();
+            const dataLine  = lines.find(l => l.startsWith('data:'));
+            if (!dataLine) continue;
+            const data = dataLine.slice(5); // strip "data:"
+
+            if (eventType === 'sources') {
+              renderSources(wrapper, JSON.parse(data));
+            } else {
+              bubble.textContent += data;
+              chat.scrollTop = chat.scrollHeight;
+            }
+          }
+        }
       }
     } catch (e) {
-      appendError('Cannot reach backend at ' + API);
+      bubble.textContent = 'Cannot reach backend at ' + API;
+      bubble.style.cssText += 'border-color:#fcc;color:#c00';
     }
 
     askBtn.disabled = false;
     askLabel.style.display = 'inline';
     spinnerEl.style.display = 'none';
+  }
+
+  function renderSources(wrapper, payload) {
+    if (!payload.sources || payload.sources.length === 0) return;
+
+    const toggle = document.createElement('span');
+    toggle.className = 'sources-toggle';
+    toggle.textContent = `▶ ${payload.sources.length} source${payload.sources.length > 1 ? 's' : ''}`;
+    wrapper.appendChild(toggle);
+
+    const list = document.createElement('div');
+    list.className = 'sources-list hidden';
+
+    payload.sources.forEach(s => {
+      const chip = document.createElement('div');
+      chip.className = 'source-chip';
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = `Page ${s.pageNumber}  ·  similarity ${(s.similarity * 100).toFixed(1)}%`;
+      chip.appendChild(meta);
+      const txt = document.createElement('div');
+      txt.textContent = s.text.length > 200 ? s.text.slice(0, 200) + '…' : s.text;
+      chip.appendChild(txt);
+      list.appendChild(chip);
+    });
+
+    toggle.addEventListener('click', () => {
+      const hidden = list.classList.toggle('hidden');
+      toggle.textContent = `${hidden ? '▶' : '▼'} ${payload.sources.length} source${payload.sources.length > 1 ? 's' : ''}`;
+    });
+
+    wrapper.appendChild(list);
+    chat.scrollTop = chat.scrollHeight;
   }
 
   function appendMessage(type, text) {

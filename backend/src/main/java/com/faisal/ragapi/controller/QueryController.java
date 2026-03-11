@@ -6,8 +6,13 @@ import com.faisal.ragapi.service.RAGService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
+import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.*;
+import reactor.core.publisher.Flux;
 
 import java.util.UUID;
 
@@ -17,7 +22,8 @@ import java.util.UUID;
 @Tag(name = "Query", description = "Query documents using natural language")
 public class QueryController {
 
-    private final RAGService ragService;
+    private final RAGService   ragService;
+    private final ObjectMapper objectMapper;
 
     /**
      * POST /api/documents/{documentId}/query
@@ -31,4 +37,26 @@ public class QueryController {
         RAGService.QueryResult result = ragService.query(documentId, request.question());
         return QueryResponse.from(result);
     }
+
+    @PostMapping(value = "/{documentId}/query/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @Operation(summary = "Stream an answer about a document via SSE")
+    public Flux<ServerSentEvent<String>> queryStream(
+            @PathVariable UUID documentId,
+            @Valid @RequestBody QueryRequest request) throws JsonProcessingException {
+        RAGService.StreamQueryResult result = ragService.queryStream(documentId, request.question());
+
+        Flux<ServerSentEvent<String>> tokenEvents = result.tokens()
+                .map(token -> ServerSentEvent.<String>builder().event("token").data(token).build());
+
+        String sourcesJson = objectMapper.writeValueAsString(
+                new SourcesPayload(result.sources(), result.confidence()));
+        Flux<ServerSentEvent<String>> sourcesEvent = Flux.just(
+                ServerSentEvent.<String>builder().event("sources").data(sourcesJson).build());
+
+        return tokenEvents.concatWith(sourcesEvent);
+    }
+
+    private record SourcesPayload(
+            java.util.List<QueryResponse.SourceChunk> sources,
+            double confidence) {}
 }

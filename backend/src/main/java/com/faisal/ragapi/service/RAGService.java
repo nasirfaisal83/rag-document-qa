@@ -1,5 +1,6 @@
 package com.faisal.ragapi.service;
 
+import com.faisal.ragapi.dto.QueryResponse;
 import com.faisal.ragapi.model.Document;
 import com.faisal.ragapi.model.DocumentStatus;
 import com.faisal.ragapi.model.ScoredChunk;
@@ -12,6 +13,8 @@ import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+
+import reactor.core.publisher.Flux;
 
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -106,7 +109,44 @@ public class RAGService {
         return sb.append("]").toString();
     }
 
-    // ── Result record ─────────────────────────────────────────────────────────
+    public StreamQueryResult queryStream(UUID documentId, String question) {
+        Document doc = documentRepository.findById(documentId)
+                .orElseThrow(() -> new NoSuchElementException("Document not found: " + documentId));
+
+        if (doc.getStatus() != DocumentStatus.READY)
+            throw new IllegalStateException(
+                    "Document is not ready for querying. Current status: " + doc.getStatus());
+
+        float[]  questionVector = embed(question);
+        String   vectorString   = toVectorString(questionVector);
+        List<ScoredChunk> chunks = retrieveChunks(documentId, vectorString);
+
+        List<QueryResponse.SourceChunk> sources = chunks.stream()
+                .map(QueryResponse.SourceChunk::from).toList();
+        double confidence = chunks.stream()
+                .mapToDouble(ScoredChunk::similarity).average().orElse(0.0);
+
+        if (chunks.isEmpty()) {
+            Flux<String> tokens = Flux.just("The document does not contain information about this topic.");
+            return new StreamQueryResult(tokens, sources, confidence);
+        }
+
+        Prompt prompt = promptBuilder.buildPrompt(question, chunks);
+        log.debug("Streaming LLM response with {} chunks in context", chunks.size());
+
+        Flux<String> tokens = chatModel.stream(prompt)
+                .mapNotNull(cr -> cr.getResult() != null ? cr.getResult().getOutput().getText() : null)
+                .filter(text -> !text.isEmpty());
+
+        return new StreamQueryResult(tokens, sources, confidence);
+    }
+
+    // ── Result records ────────────────────────────────────────────────────────
+
+    public record StreamQueryResult(
+            Flux<String>                    tokens,
+            List<QueryResponse.SourceChunk> sources,
+            double                          confidence) {}
 
     public record QueryResult(
             String            answer,

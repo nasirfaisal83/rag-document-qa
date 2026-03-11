@@ -13,7 +13,7 @@ public record QueryResponse(
 ) {
     public record SourceChunk(int chunkIndex, int pageNumber,
                                String text, double similarity) {
-        static SourceChunk from(ScoredChunk c) {
+        public static SourceChunk from(ScoredChunk c) {
             return new SourceChunk(c.chunkIndex(), c.pageNumber(),
                     c.chunkText(), c.similarity());
         }
