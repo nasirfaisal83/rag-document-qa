@@ -51,11 +51,13 @@ public class PromptBuilder {
     private String buildContext(List<ScoredChunk> chunks) {
         StringBuilder context = new StringBuilder();
         for (ScoredChunk chunk : chunks) {
-            context.append(String.format(
-                    "[Chunk %d | Page %d | Similarity: %.2f]\n%s\n\n",
-                    chunk.chunkIndex(), chunk.pageNumber(),
-                    chunk.similarity(), chunk.chunkText()
-            ));
+            String header = chunk.documentName() != null
+                    ? String.format("[Chunk %d | Page %d | Document: %s | Similarity: %.2f]",
+                            chunk.chunkIndex(), chunk.pageNumber(),
+                            chunk.documentName(), chunk.similarity())
+                    : String.format("[Chunk %d | Page %d | Similarity: %.2f]",
+                            chunk.chunkIndex(), chunk.pageNumber(), chunk.similarity());
+            context.append(header).append("\n").append(chunk.chunkText()).append("\n\n");
         }
         return context.toString();
     }

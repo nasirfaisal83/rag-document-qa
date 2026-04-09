@@ -43,4 +43,23 @@ public interface ChunkRepository extends JpaRepository<Chunk, UUID> {
             @Param("topK")           int    topK,
             @Param("minSimilarity")  double minSimilarity
     );
+
+    /** Cross-document similarity search across all READY documents. */
+    @Query(value = """
+            SELECT c.id, c.document_id, c.chunk_index, c.page_number,
+                   c.chunk_text, c.token_count, c.embedding, c.created_at,
+                   1 - (c.embedding <=> CAST(:queryEmbedding AS vector)) AS similarity,
+                   d.original_name
+            FROM   document_chunks c
+            JOIN   documents d ON c.document_id = d.id
+            WHERE  d.status = 'READY'
+              AND  1 - (c.embedding <=> CAST(:queryEmbedding AS vector)) >= :minSimilarity
+            ORDER  BY c.embedding <=> CAST(:queryEmbedding AS vector)
+            LIMIT  :topK
+            """, nativeQuery = true)
+    List<Object[]> findSimilarChunksGlobal(
+            @Param("queryEmbedding") String queryEmbedding,
+            @Param("topK")           int    topK,
+            @Param("minSimilarity")  double minSimilarity
+    );
 }

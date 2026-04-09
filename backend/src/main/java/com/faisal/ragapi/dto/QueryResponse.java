@@ -4,6 +4,7 @@ import com.faisal.ragapi.model.ScoredChunk;
 import com.faisal.ragapi.service.RAGService.QueryResult;
 
 import java.util.List;
+import java.util.UUID;
 
 public record QueryResponse(
         String           question,
@@ -12,10 +13,12 @@ public record QueryResponse(
         List<SourceChunk> sources
 ) {
     public record SourceChunk(int chunkIndex, int pageNumber,
-                               String text, double similarity) {
+                               String text, double similarity,
+                               UUID documentId, String documentName) {
         public static SourceChunk from(ScoredChunk c) {
             return new SourceChunk(c.chunkIndex(), c.pageNumber(),
-                    c.chunkText(), c.similarity());
+                    c.chunkText(), c.similarity(),
+                    c.documentId(), c.documentName());
         }
     }
 

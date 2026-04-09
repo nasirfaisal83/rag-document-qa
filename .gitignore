@@ -1,5 +1,6 @@
 target/
 .env
+**/.env
 *.class
 *.jar
 *.log
@@ -7,3 +8,5 @@ target/
 .vscode/
 *.iml
 pgdata/
+*.orig
+.DS_Store

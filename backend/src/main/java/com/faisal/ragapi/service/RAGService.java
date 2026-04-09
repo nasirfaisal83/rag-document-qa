@@ -58,7 +58,7 @@ public class RAGService {
         String   vectorString   = toVectorString(questionVector);
 
         // 3. Retrieve similar chunks
-        List<ScoredChunk> chunks = retrieveChunks(documentId, vectorString);
+        List<ScoredChunk> chunks = retrieveChunks(doc, vectorString);
 
         if (chunks.isEmpty()) {
             return new QueryResult(
@@ -83,15 +83,31 @@ public class RAGService {
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private List<ScoredChunk> retrieveChunks(UUID docId, String vectorString) {
+    private List<ScoredChunk> retrieveChunks(Document doc, String vectorString) {
         List<Object[]> rows = chunkRepository.findSimilarChunks(
-                docId, vectorString, topK, minSimilarity);
+                doc.getId(), vectorString, topK, minSimilarity);
 
         return rows.stream().map(row -> new ScoredChunk(
                 ((Number) row[2]).intValue(),    // chunk_index
                 ((Number) row[3]).intValue(),    // page_number
                 (String)  row[4],                // chunk_text
-                ((Number) row[8]).doubleValue()  // similarity score
+                ((Number) row[8]).doubleValue(), // similarity score
+                doc.getId(),
+                doc.getOriginalName()
+        )).toList();
+    }
+
+    private List<ScoredChunk> retrieveChunksGlobal(String vectorString) {
+        List<Object[]> rows = chunkRepository.findSimilarChunksGlobal(
+                vectorString, topK, minSimilarity);
+
+        return rows.stream().map(row -> new ScoredChunk(
+                ((Number) row[2]).intValue(),    // chunk_index
+                ((Number) row[3]).intValue(),    // page_number
+                (String)  row[4],                // chunk_text
+                ((Number) row[8]).doubleValue(), // similarity score
+                UUID.fromString(row[1].toString()),
+                (String)  row[9]                 // original_name
         )).toList();
     }
 
@@ -119,7 +135,7 @@ public class RAGService {
 
         float[]  questionVector = embed(question);
         String   vectorString   = toVectorString(questionVector);
-        List<ScoredChunk> chunks = retrieveChunks(documentId, vectorString);
+        List<ScoredChunk> chunks = retrieveChunks(doc, vectorString);
 
         List<QueryResponse.SourceChunk> sources = chunks.stream()
                 .map(QueryResponse.SourceChunk::from).toList();
@@ -138,6 +154,36 @@ public class RAGService {
                 .mapNotNull(cr -> cr.getResult() != null ? cr.getResult().getOutput().getText() : null)
                 .filter(text -> !text.isEmpty());
 
+        return new StreamQueryResult(tokens, sources, confidence);
+    }
+
+    public QueryResult queryAllDocuments(String question) {
+        float[] vector = embed(question);
+        List<ScoredChunk> chunks = retrieveChunksGlobal(toVectorString(vector));
+        if (chunks.isEmpty())
+            return new QueryResult(
+                    "No documents contain information about this topic.",
+                    List.of(), 0.0, question);
+        Prompt prompt = promptBuilder.buildPrompt(question, chunks);
+        String answer = chatModel.call(prompt).getResult().getOutput().getText();
+        double confidence = chunks.stream().mapToDouble(ScoredChunk::similarity).average().orElse(0.0);
+        return new QueryResult(answer, chunks, confidence, question);
+    }
+
+    public StreamQueryResult queryAllDocumentsStream(String question) {
+        float[] vector = embed(question);
+        List<ScoredChunk> chunks = retrieveChunksGlobal(toVectorString(vector));
+        List<QueryResponse.SourceChunk> sources = chunks.stream()
+                .map(QueryResponse.SourceChunk::from).toList();
+        double confidence = chunks.stream().mapToDouble(ScoredChunk::similarity).average().orElse(0.0);
+        if (chunks.isEmpty())
+            return new StreamQueryResult(
+                    Flux.just("No documents contain information about this topic."),
+                    sources, confidence);
+        Prompt prompt = promptBuilder.buildPrompt(question, chunks);
+        Flux<String> tokens = chatModel.stream(prompt)
+                .mapNotNull(cr -> cr.getResult() != null ? cr.getResult().getOutput().getText() : null)
+                .filter(text -> !text.isEmpty());
         return new StreamQueryResult(tokens, sources, confidence);
     }
 

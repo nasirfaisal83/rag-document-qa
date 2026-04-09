@@ -20,7 +20,7 @@ class PromptBuilderTest {
 
     @Test
     void promptContainsChunkText() {
-        ScoredChunk chunk = new ScoredChunk(1, 2, "Payment is due in 30 days.", 0.92);
+        ScoredChunk chunk = new ScoredChunk(1, 2, "Payment is due in 30 days.", 0.92, null, null);
         String prompt = builder.build("question", List.of(chunk));
         assertThat(prompt).contains("Payment is due in 30 days.");
         assertThat(prompt).contains("Chunk 1");
